@@ -15,6 +15,7 @@ interface FormData {
   diaRecorrencia: string;
   modoPagamento: string;
   plano: string;
+  periodicidade: string;
 }
 
 interface ContractFormProps {
@@ -37,16 +38,26 @@ const ContractForm: React.FC<ContractFormProps> = ({ formType, onBack }) => {
     diaRecorrencia: '',
     modoPagamento: '',
     plano: '',
+    periodicidade: '',
   });
 
   const [errors, setErrors] = useState<Partial<FormData>>({});
   const [isPlanDropdownOpen, setIsPlanDropdownOpen] = useState(false);
+  const [isPeriodicityDropdownOpen, setIsPeriodicityDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const periodicityDropdownRef = useRef<HTMLDivElement>(null);
 
   const planOptions = [
     { value: 'Silver', label: 'Silver', description: 'Plano Básico' },
     { value: 'Gold', label: 'Gold', description: 'Plano Intermediário' },
     { value: 'X', label: 'X', description: 'Plano Premium' }
+  ];
+
+  const periodicityOptions = [
+    { value: 'mensal', label: 'Mensal', description: 'Cobrança mensal' },
+    { value: 'trimestral', label: 'Trimestral', description: 'Cobrança a cada 3 meses' },
+    { value: 'semestral', label: 'Semestral', description: 'Cobrança a cada 6 meses' },
+    { value: 'anual', label: 'Anual', description: 'Cobrança anual' }
   ];
 
   const getFormTypeName = (type: string) => {
@@ -60,11 +71,14 @@ const ContractForm: React.FC<ContractFormProps> = ({ formType, onBack }) => {
     return formTypes[type] || 'Formulário';
   };
 
-  // Fechar dropdown quando clicar fora
+  // Fechar dropdowns quando clicar fora
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
         setIsPlanDropdownOpen(false);
+      }
+      if (periodicityDropdownRef.current && !periodicityDropdownRef.current.contains(event.target as Node)) {
+        setIsPeriodicityDropdownOpen(false);
       }
     };
 
@@ -165,6 +179,11 @@ const ContractForm: React.FC<ContractFormProps> = ({ formType, onBack }) => {
     if (formType !== 'bronze' && formType !== 'contrato-sinal' && !formData.plano) {
       newErrors.plano = 'Campo obrigatório';
     }
+    
+    // Validar periodicidade apenas para TCV
+    if (formType === 'tcv' && !formData.periodicidade) {
+      newErrors.periodicidade = 'Campo obrigatório';
+    }
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -192,6 +211,7 @@ const ContractForm: React.FC<ContractFormProps> = ({ formType, onBack }) => {
         valor_parcela: formData.valorParcela,
         modo_pagamento: formData.modoPagamento,
         ...(formType !== 'bronze' && formType !== 'contrato-sinal' && { plano: formData.plano }),
+        ...(formType === 'tcv' && { periodicidade: formData.periodicidade }),
         ...(formType !== 'contrato-sinal' && {
           valor_total: formData.valorTotal,
           quantidade_parcelas: formData.quantidadeParcelas,
@@ -200,15 +220,26 @@ const ContractForm: React.FC<ContractFormProps> = ({ formType, onBack }) => {
         timestamp: new Date().toISOString()
       };
 
+      // Log dos dados para debug
+      console.log('Dados sendo enviados:', dataToSend);
+
+      // Enviar diretamente para o webhook
       const response = await fetch('https://webhook3.assessorialpha.com/webhook/juridico', {
         method: 'POST',
+        mode: 'cors',
         headers: {
           'Content-Type': 'application/json',
+          'Accept': 'application/json',
         },
         body: JSON.stringify(dataToSend)
       });
 
+      console.log('Status da resposta:', response.status);
+      console.log('Headers da resposta:', response.headers);
+
       if (response.ok) {
+        const responseData = await response.text();
+        console.log('Resposta do webhook:', responseData);
         alert('Dados contratuais enviados com sucesso! Em breve entraremos em contato.');
         // Limpar formulário após envio bem-sucedido
         setFormData({
@@ -225,13 +256,16 @@ const ContractForm: React.FC<ContractFormProps> = ({ formType, onBack }) => {
           diaRecorrencia: '',
           modoPagamento: '',
           plano: '',
+          periodicidade: '',
         });
       } else {
-        throw new Error('Erro no envio');
+        const errorText = await response.text();
+        console.error('Erro do webhook:', response.status, errorText);
+        throw new Error(`Erro do servidor: ${response.status} - ${errorText}`);
       }
     } catch (error) {
       console.error('Erro ao enviar dados:', error);
-      alert('Erro ao enviar os dados. Tente novamente ou entre em contato conosco.');
+      alert(`Erro ao enviar os dados: ${error.message}. Tente novamente ou entre em contato conosco.`);
     }
   };
 
@@ -423,6 +457,63 @@ const ContractForm: React.FC<ContractFormProps> = ({ formType, onBack }) => {
                 </div>
                 {errors.plano && (
                   <p className="text-red-500 text-sm">{errors.plano}</p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Periodicidade - Apenas para TCV */}
+          {formType === 'tcv' && (
+            <div className="bg-white rounded-xl shadow-lg p-8">
+              <div className="flex items-center mb-6">
+                <Calendar className="text-yellow-600 mr-3" size={24} />
+                <h3 className="text-xl font-semibold text-gray-800">Periodicidade do Plano</h3>
+              </div>
+              
+              <div className="space-y-2">
+                <label className="block text-sm font-medium text-gray-700">
+                  Escolha a Periodicidade *
+                </label>
+                <div className="relative" ref={periodicityDropdownRef}>
+                  <button
+                    type="button"
+                    onClick={() => setIsPeriodicityDropdownOpen(!isPeriodicityDropdownOpen)}
+                    className={`w-full px-4 py-3 rounded-lg border-2 transition-colors focus:outline-none text-left flex items-center justify-between ${
+                      errors.periodicidade 
+                        ? 'border-red-300 focus:border-red-500'
+                        : 'border-gray-200 focus:border-yellow-500'
+                    } ${formData.periodicidade ? 'text-gray-900' : 'text-gray-500'}`}
+                  >
+                    <span>
+                      {formData.periodicidade ? periodicityOptions.find(option => option.value === formData.periodicidade)?.label : 'Selecione a periodicidade'}
+                    </span>
+                    <ChevronDown 
+                      className={`transform transition-transform ${isPeriodicityDropdownOpen ? 'rotate-180' : ''}`} 
+                      size={20} 
+                    />
+                  </button>
+                  
+                  {isPeriodicityDropdownOpen && (
+                    <div className="absolute z-10 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg">
+                      {periodicityOptions.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          onClick={() => {
+                            handleInputChange('periodicidade', option.value);
+                            setIsPeriodicityDropdownOpen(false);
+                          }}
+                          className="w-full px-4 py-3 text-left hover:bg-yellow-50 transition-colors border-b border-gray-100 last:border-b-0"
+                        >
+                          <div className="font-medium text-gray-900">{option.label}</div>
+                          <div className="text-sm text-gray-500">{option.description}</div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                {errors.periodicidade && (
+                  <p className="text-red-500 text-sm">{errors.periodicidade}</p>
                 )}
               </div>
             </div>
